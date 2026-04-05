@@ -1,0 +1,17 @@
+.undo-redo-bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.undo-redo-bar.flash {
+  background: rgba(88, 166, 255, 0.15);
+  transition: background 0s;
+}
+
+.undo-redo-bar:not(.flash) {
+  background: transparent;
+  transition: background 0.8s ease-out;
+}
