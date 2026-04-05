@@ -70,6 +70,27 @@ describe("POST /api/files", () => {
 
     expect(res.status).toBe(400);
   });
+
+  it("returns 400 for path traversal in id", async () => {
+    const res = await request(app)
+      .post("/api/files")
+      .send({ id: "../../etc/passwd", content: "a" });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("returns 400 for slashes in id", async () => {
+    const res = await request(app)
+      .post("/api/files")
+      .send({ id: "dir/file.txt", content: "a" });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("accepts valid filenames with dots, dashes, spaces", async () => {
+    const res = await createFile("my-file v2.0.txt", "content");
+    expect(res.status).toBe(201);
+  });
 });
 
 // ---------------------------------------------------------------------------

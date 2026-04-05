@@ -20,9 +20,17 @@ export function FileList({
   const [newId, setNewId] = useState("");
   const [newContent, setNewContent] = useState("");
 
+  const INVALID_CHARS = /[\/\\<>:"|?*\x00-\x1f]/;
+  const isValid =
+    newId.trim().length > 0 &&
+    newId.trim().length <= 255 &&
+    !INVALID_CHARS.test(newId.trim()) &&
+    newId.trim() !== "." &&
+    newId.trim() !== "..";
+
   const handleCreate = () => {
     const id = newId.trim();
-    if (!id) return;
+    if (!id || !isValid) return;
     onCreate(id, newContent);
     setNewId("");
     setNewContent("");
@@ -58,10 +66,15 @@ export function FileList({
             onChange={(e) => setNewContent(e.target.value)}
             rows={3}
           />
+          {newId.trim() && !isValid && (
+            <span className="file-create-error">
+              Invalid name (no /\&lt;&gt;:&quot;|?* or control chars)
+            </span>
+          )}
           <button
             className="btn btn-primary btn-sm"
             onClick={handleCreate}
-            disabled={!newId.trim() || loading}
+            disabled={!isValid || loading}
           >
             Create
           </button>

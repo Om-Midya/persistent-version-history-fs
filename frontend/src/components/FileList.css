@@ -67,3 +67,8 @@
   font-size: 14px;
   opacity: 0.5;
 }
+
+.file-create-error {
+  font-size: 11px;
+  color: #f85149;
+}

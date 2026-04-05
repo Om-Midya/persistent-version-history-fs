@@ -53,9 +53,30 @@ function combineHashes(left: string, right: string): string {
 // ---------------------------------------------------------------------------
 // Node constructors — never mutate, always allocate
 // ---------------------------------------------------------------------------
+//
+// PERSISTENCE MECHANISM (key concept for viva):
+//
+// Every node is immutable (Object.freeze). When we need to "change" a leaf,
+// we allocate a NEW leaf and a NEW chain of ancestors up to a NEW root.
+// All siblings along the path are *reused* from the old tree — this is
+// called "path copying" or "structural sharing".
+//
+//   Old root ──┐          New root ──┐
+//              ▼                     ▼
+//           [A']  ← new           [A"]  ← new (different hash)
+//          /    \                 /    \
+//       [B]    [C'] ← new     [B]    [C"] ← new
+//      reused  /  \          reused  /  \
+//           [D]  [E'] ← new      [D]  [E"] ← changed leaf
+//          reused                reused
+//
+// Cost per update: O(log n) new nodes, O(1) pointer to old root preserved.
+// This lets us keep ALL historical versions simultaneously in memory.
+// ---------------------------------------------------------------------------
 
 /**
  * Create a leaf node holding a single line of text.
+ * The leaf is frozen — any "edit" must allocate a new leaf.
  *
  * @internal
  */
@@ -71,7 +92,9 @@ function makeLeaf(value: string): TreeNode {
 
 /**
  * Create an internal node from two children.
- * Either child may be `null` (but not both in a well-formed tree).
+ * The hash is computed bottom-up from children, enabling O(1) equality
+ * checks: if two nodes have the same hash, their entire subtrees are
+ * (with high probability) identical — the basis of our diff optimisation.
  *
  * @internal
  */
@@ -100,6 +123,10 @@ function makeInternal(
 /**
  * Build a balanced segment tree over `lines[lo..hi)`.
  *
+ * Always produces a balanced tree with depth O(log n), so recursion
+ * depth is safe even for very large files (depth ~20 for 1M lines,
+ * well within JS's ~10K frame stack limit).
+ *
  * @internal
  */
 function buildNode(lines: string[], lo: number, hi: number): TreeNode | null {
@@ -115,11 +142,21 @@ function buildNode(lines: string[], lo: number, hi: number): TreeNode | null {
 // ---------------------------------------------------------------------------
 
 /**
- * Return a new subtree identical to `node` except the leaf at `idx` (within
- * the `[lo, hi)` range this node covers) now has value `newValue`.
+ * PATH-COPYING UPDATE — the core persistence operation.
  *
- * Only the O(log n) nodes along the root-to-leaf path are newly allocated;
- * every other node is shared with the original tree.
+ * Returns a new subtree identical to `node` except the leaf at `idx`
+ * now has value `newValue`. Only O(log n) nodes along the root-to-leaf
+ * path are newly allocated; every sibling pointer is reused from the
+ * original tree. The old root remains valid and unchanged.
+ *
+ * Example for updating index 2 in a 4-leaf tree:
+ *
+ *       [R]  ← new root (new hash)     [R'] ← OLD root (unchanged!)
+ *      /   \                           /   \
+ *   [A]    [B] ← new                [A]    [B'] ← old
+ *  reused  / \                      same   / \
+ *       [D] [E] ← new leaf              [D] [E'] ← old leaf
+ *      reused                           same
  *
  * @internal
  */
@@ -130,7 +167,7 @@ function updateNode(
   idx: number,
   newValue: string,
 ): TreeNode {
-  // Leaf — replace value
+  // Leaf — allocate a new leaf with the updated value
   if (hi - lo === 1) {
     return makeLeaf(newValue);
   }
@@ -138,15 +175,15 @@ function updateNode(
   const mid = (lo + hi) >>> 1;
 
   if (idx < mid) {
-    // Target is in the left subtree — recurse left, reuse right
+    // Target is in the left subtree — recurse left, REUSE right child as-is
     return makeInternal(
       updateNode(node.left!, lo, mid, idx, newValue),
-      node.right,
+      node.right, // ← structural sharing: this entire subtree is shared
     );
   } else {
-    // Target is in the right subtree — recurse right, reuse left
+    // Target is in the right subtree — REUSE left child, recurse right
     return makeInternal(
-      node.left,
+      node.left, // ← structural sharing: this entire subtree is shared
       updateNode(node.right!, mid, hi, idx, newValue),
     );
   }
@@ -209,8 +246,21 @@ function queryRangeNode(
 // ---------------------------------------------------------------------------
 
 /**
- * Parallel walk of two same-sized subtrees.
- * Skips entire subtrees when hashes match (the key optimisation).
+ * HASH-OPTIMISED DIFF — parallel walk of two same-sized subtrees.
+ *
+ * This is the performance differentiator of persistent segment trees.
+ * Because every node stores a bottom-up hash of its subtree, we can
+ * compare two versions in O(k log n) where k = number of changed lines,
+ * rather than O(n) for a naive line-by-line scan.
+ *
+ * Algorithm:
+ *   1. If both nodes have the SAME HASH → skip (entire subtree identical).
+ *      This prunes huge portions of the tree in a single comparison.
+ *   2. If both are leaves with different hashes → report a modification.
+ *   3. Otherwise recurse into left and right children.
+ *
+ * When only 1 line in a 10,000-line file changed, this visits ~2·log₂(10000)
+ * ≈ 28 nodes instead of scanning all 10,000 lines.
  *
  * @internal
  */
@@ -222,10 +272,12 @@ function diffSameSize(
 ): void {
   if (a === null && b === null) return;
 
-  // Hash match → identical content, skip
+  // HASH COMPARISON — the key optimisation. If hashes match, the entire
+  // subtree is identical and we skip it in O(1). This is what makes
+  // diffing persistent trees faster than naive comparison.
   if (a !== null && b !== null && a.hash === b.hash) return;
 
-  // Both are leaves — content differs
+  // Both are leaves with different content → report modification
   if (a !== null && a.value !== null && b !== null && b.value !== null) {
     out.push({
       lineNumber: offset,
@@ -236,7 +288,8 @@ function diffSameSize(
     return;
   }
 
-  // Recurse into children
+  // Internal nodes with different hashes → recurse into children.
+  // Only the subtrees that actually differ will be explored.
   const aLeft = a?.left ?? null;
   const aRight = a?.right ?? null;
   const bLeft = b?.left ?? null;

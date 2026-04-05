@@ -49,6 +49,16 @@ function str(v: string | string[]): string {
   return Array.isArray(v) ? v[0] : v;
 }
 
+/** Reject file IDs with path traversal, control chars, or empty after trim. */
+const INVALID_ID_PATTERN = /[\/\\<>:"|?*\x00-\x1f]/;
+function isValidFileId(id: string): boolean {
+  const trimmed = id.trim();
+  if (trimmed.length === 0 || trimmed.length > 255) return false;
+  if (INVALID_ID_PATTERN.test(trimmed)) return false;
+  if (trimmed === "." || trimmed === "..") return false;
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Error-handling middleware
 // ---------------------------------------------------------------------------
@@ -95,8 +105,12 @@ export function createFilesRouter(vm: VersionManager): Router {
   router.post("/", (req: Request, res: Response) => {
     const { id, content } = req.body as Record<string, unknown>;
 
-    if (typeof id !== "string" || id.trim().length === 0) {
-      return badRequest(res, "Missing or invalid field: id", "id must be a non-empty string");
+    if (typeof id !== "string" || !isValidFileId(id)) {
+      return badRequest(
+        res,
+        "Missing or invalid field: id",
+        "id must be a non-empty string without path separators or special characters",
+      );
     }
     if (typeof content !== "string") {
       return badRequest(res, "Missing or invalid field: content", "content must be a string");

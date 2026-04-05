@@ -314,6 +314,9 @@ export function useFileManager(
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Block keyboard shortcuts while previewing a version
+      if (stateRef.current.previewVersion !== null) return;
+
       const isMod = e.ctrlKey || e.metaKey;
       if (isMod && e.key === "z" && !e.shiftKey) {
         e.preventDefault();
