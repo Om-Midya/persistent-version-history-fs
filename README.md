@@ -126,6 +126,20 @@ npm run dev          # Vite on :5173 (proxies /api to :3001)
 
 ---
 
+## Docker
+
+Requires [Docker](https://docs.docker.com/get-docker/) with Compose (v2: `docker compose`).
+
+From the **repository root**:
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:8080** for the UI. The frontend container serves the production build and forwards `/api` to the backend, matching the dev setup where Vite proxies `/api` to Express. The API is also exposed at **http://localhost:3001** (for example `GET /health`).
+
+---
+
 ## Running tests
 
 ```bash
@@ -155,6 +169,7 @@ persistent-versioned-fs/
 │   │   │   ├── app.ts                      # Express app factory
 │   │   │   └── __tests__/files.test.ts
 │   │   └── index.ts
+│   ├── Dockerfile
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
@@ -174,8 +189,11 @@ persistent-versioned-fs/
 │   │   ├── App.tsx + App.css               # 3-panel layout
 │   │   ├── index.css                       # dark theme + primitives
 │   │   └── main.tsx
+│   ├── Dockerfile
+│   ├── nginx.docker.conf                   # static + proxy /api → backend (Compose)
 │   ├── package.json
-│   └── vite.config.ts                      # proxy /api → :3001
+│   └── vite.config.ts                      # proxy /api → :3001 (dev)
+├── docker-compose.yml
 └── README.md
 ```
 
